@@ -1,0 +1,337 @@
+openapi: 3.1.0
+info:
+  title: Metadata Service API
+  version: 0.1.0
+  description: >
+    Synchronous REST API for the Metadata Service. This service receives metadata
+    from the registry service synchronously (blocking call) and stores image metadata
+    including sensor information, compression details, and classification labels.
+servers:
+  - url: http://localhost:8083
+    description: Metadata service server
+paths:
+  /api/v1/metadata:
+    get:
+      summary: List all images (paginated)
+      description: >
+        Returns a paginated list of all available images with metadata.
+        
+        Regular users: Only READY images are returned by default.
+        Admins: All images (READY and NOT_READY) are returned. NOT_READY images
+        will be included in the response.
+        
+        The status parameter is optional and allows filtering. If not specified,
+        the behavior depends on the user role (handled by the caller):
+        - Users: Only READY images should be requested
+        - Admins: Can request all images by not specifying status or using status=ALL
+      operationId: listMetadata
+      tags:
+        - metadata
+      parameters:
+        - name: page
+          in: query
+          description: Page number (0-based)
+          required: false
+          schema:
+            type: integer
+            format: int32
+            minimum: 0
+            default: 0
+        - name: size
+          in: query
+          description: Page size
+          required: false
+          schema:
+            type: integer
+            format: int32
+            minimum: 1
+            maximum: 200
+            default: 20
+        - name: status
+          in: query
+          description: >
+            Optional image status filter. Values: READY, NOT_READY, or ALL.
+            If not specified, defaults to READY (only ready images).
+            Use ALL to get both READY and NOT_READY images (admin only).
+          required: false
+          schema:
+            $ref: '#/components/schemas/ImageStatusFilter'
+      responses:
+        '200':
+          description: Paginated list of image metadata
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ImageMetadataListResponse'
+        '400':
+          description: Invalid request parameters
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '500':
+          description: Internal server error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+    post:
+      summary: Create or update image metadata (synchronous from registry)
+      description: >
+        The registry service performs a synchronous HTTP POST call to this endpoint
+        and waits for a 200 OK response before proceeding with the fan-out to inference
+        and quorum services via AMQP. This blocking mechanism ensures metadata is
+        persisted before further processing.
+        
+        The registry service extends the sensor metadata with:
+        - receivedTimestamp: when the image was received by the registry
+        - status: initially set to NOT_READY
+        
+        Upon successful response, the registry sends the image and ID to inference
+        service and quorum manager via AMQP (asynchronously).
+      operationId: upsertMetadata
+      tags:
+        - metadata
+      requestBody:
+        required: true
+        description: Image metadata including sensor info and compression details
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ImageMetadataRequest'
+            example:
+              imageId: "550e8400-e29b-41d4-a716-446655440000"
+              status: "NOT_READY"
+              receivedTimestamp: "2025-01-11T10:30:00Z"
+              payload:
+                codec: "WebP"
+                quality: 100
+                bandwidth: "HIGH"
+                sensorTimestamp: "2025-01-11T10:29:55Z"
+                additional:
+                  sensorId: "sensor-001"
+      responses:
+        '200':
+          description: Metadata accepted and validated. Registry may proceed with async fan-out.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/StatusResponse'
+              example:
+                status: "ACCEPTED"
+                message: "Metadata registered successfully"
+        '400':
+          description: Invalid request payload
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '500':
+          description: Internal server error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+  /api/v1/metadata/{imageId}:
+    put:
+      summary: Update metadata by image ID
+      description: >
+        Updates metadata for an existing image. Used by users and admins to
+        update labels or other metadata fields.
+        
+        Stage 1: Stub implementation. Full update logic deferred to later stages.
+      operationId: updateMetadata
+      tags:
+        - metadata
+      parameters:
+        - in: path
+          name: imageId
+          required: true
+          description: Unique identifier of the image (UUID)
+          schema:
+            type: string
+            format: uuid
+          example: "550e8400-e29b-41d4-a716-446655440000"
+      requestBody:
+        required: true
+        description: Updated metadata fields
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/MetadataUpdateRequest'
+            example:
+              label: "Persian Cat"
+      responses:
+        '202':
+          description: Update accepted for processing
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/StatusResponse'
+        '400':
+          description: Invalid request payload
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '404':
+          description: Image metadata not found
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+components:
+  schemas:
+    ImageStatusFilter:
+      type: string
+      description: >
+        Status filter for listing images.
+        - READY: Only ready images
+        - NOT_READY: Only not-ready images
+        - ALL: All images (both READY and NOT_READY) - admin only
+      enum:
+        - READY
+        - NOT_READY
+        - ALL
+      default: READY
+    ImageMetadataListResponse:
+      type: object
+      required: [page, size, total, items]
+      description: Paginated list of image metadata
+      properties:
+        page:
+          type: integer
+          format: int32
+          description: Page number (0-based)
+          example: 0
+        size:
+          type: integer
+          format: int32
+          description: Page size
+          example: 20
+        total:
+          type: integer
+          format: int64
+          description: Total number of images matching the filter
+          example: 42
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/ImageMetadataResponse'
+    ImageMetadataRequest:
+      type: object
+      required: [imageId, status, receivedTimestamp, payload]
+      description: Initial metadata request from registry service
+      properties:
+        imageId:
+          type: string
+          format: uuid
+          description: Unique identifier assigned to the image by the sensor
+          example: "550e8400-e29b-41d4-a716-446655440000"
+        status:
+          type: string
+          enum: [NOT_READY, READY, FAILED]
+          description: >
+            Status of the image. Initially set to NOT_READY by registry service.
+            Changes to READY when hash is received from quorum manager via async message.
+          default: NOT_READY
+          example: "NOT_READY"
+        receivedTimestamp:
+          type: string
+          format: date-time
+          description: Timestamp when the image was received by the registry service
+          example: "2025-01-11T10:30:00Z"
+        payload:
+          $ref: '#/components/schemas/MetadataPayload'
+    MetadataPayload:
+      type: object
+      required: [codec, quality, bandwidth]
+      description: Sensor metadata including compression and transmission details
+      properties:
+        codec:
+          type: string
+          description: Compression codec used (e.g., WebP, JPEG2000, BPG)
+          example: "WebP"
+        quality:
+          type: integer
+          minimum: 1
+          maximum: 100
+          description: >
+            Compression quality level (1-100). 100 = lossless, <100 = lossy.
+            Quality depends on bandwidth: HIGH=100, MEDIUM=50, LOW=25
+          example: 100
+        bandwidth:
+          type: string
+          enum: [HIGH, MEDIUM, LOW]
+          description: Network bandwidth condition when image was transmitted
+          example: "HIGH"
+        sensorTimestamp:
+          type: string
+          format: date-time
+          description: Timestamp when the sensor captured/emitted the image
+          example: "2025-01-11T10:29:55Z"
+        additional:
+          type: object
+          additionalProperties:
+            type: string
+          description: Additional metadata fields (sensor ID, location, etc.)
+          example:
+            sensorId: "sensor-001"
+            location: "zone-A"
+    MetadataUpdateRequest:
+      type: object
+      description: Request to update specific metadata fields (e.g., label)
+      properties:
+        label:
+          type: string
+          description: Classification label (default is NO_LABEL if not yet classified)
+          example: "Persian Cat"
+        hash:
+          type: string
+          description: Image hash (typically updated via async message from quorum manager)
+          example: "a1b2c3d4e5f6..."
+        additional:
+          type: object
+          additionalProperties:
+            type: string
+          description: Additional metadata fields to update
+    ImageMetadataResponse:
+      type: object
+      description: Complete image metadata response
+      properties:
+        imageId:
+          type: string
+          format: uuid
+        status:
+          type: string
+          enum: [NOT_READY, READY, FAILED]
+        receivedTimestamp:
+          type: string
+          format: date-time
+        label:
+          type: string
+          description: Classification label or NO_LABEL
+        hash:
+          type: string
+          description: Image hash computed by quorum manager
+        payload:
+          $ref: '#/components/schemas/MetadataPayload'
+    StatusResponse:
+      type: object
+      properties:
+        status:
+          type: string
+          example: "ACCEPTED"
+        message:
+          type: string
+          example: "Metadata registered successfully"
+    ErrorResponse:
+      type: object
+      properties:
+        error:
+          type: string
+          example: "Validation failed"
+        message:
+          type: string
+          example: "Invalid imageId format"
+

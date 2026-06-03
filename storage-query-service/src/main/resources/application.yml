@@ -1,0 +1,22 @@
+server:
+  port: 8090
+
+spring:
+  application:
+    name: storage-query-service
+  docker:
+    compose:
+      enabled: false
+
+eureka:
+  client:
+    serviceUrl:
+      defaultZone: ${DISCOVERY_SERVER_URL:http://discovery-server:8761/eureka/}
+  instance:
+    preferIpAddress: true
+
+remote:
+  metadata:
+    base-url: ${METADATA_SERVICE_URL:http://localhost:8083}
+  quorum:
+    base-url: ${API_GATEWAY_URL:http://localhost:9043}

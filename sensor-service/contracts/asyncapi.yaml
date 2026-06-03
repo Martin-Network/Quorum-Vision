@@ -1,0 +1,52 @@
+asyncapi: 3.0.0
+info:
+  title: Sensor Service Async Contract
+  version: 0.1.0
+  description: Sensor publishes capture events to the registry service via MQTT.
+defaultContentType: application/json
+servers:
+  mqtt-broker:
+    host: mosquitto
+    port: 1883
+    protocol: mqtt
+    description: MQTT broker for sensor event publishing
+channels:
+  sensor.captured:
+    address: sensor.captured
+    description: Sensor publishes captured images toward the registry service via MQTT topic `sensor.captured`.
+    messages:
+      SensorCaptured:
+        $ref: '#/components/messages/SensorCaptured'
+components:
+  messages:
+    SensorCaptured:
+      name: SensorCaptured
+      title: Sensor image captured
+      payload:
+        $ref: '#/components/schemas/SensorEventPayload'
+  schemas:
+    SensorEventPayload:
+      type: object
+      required: [id, capturedAt, bandwidth, compressionProfile]
+      properties:
+        id:
+          type: string
+          format: uuid
+        capturedAt:
+          type: string
+          format: date-time
+        bandwidth:
+          type: string
+          enum: [HIGH, MEDIUM, LOW]
+        compressionProfile:
+          type: object
+          properties:
+            codec:
+              type: string
+            quality:
+              type: integer
+        image:
+          type: string
+          format: byte
+          description: Binary payload; actual encoding TBD in stage 2.
+

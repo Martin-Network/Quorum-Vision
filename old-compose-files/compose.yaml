@@ -1,0 +1,109 @@
+services:
+  rabbitmq:
+    image: 'rabbitmq:latest'
+    container_name: quorum-rabbitmq
+    environment:
+      - 'RABBITMQ_DEFAULT_PASS=changeme'
+      - 'RABBITMQ_DEFAULT_USER=changeme'
+    ports:
+      - '5672:5672'
+  redis:
+    image: 'redis:latest'
+    container_name: quorum-redis
+    environment:
+      - 'REDIS_PASSWORD=changeme'
+    command: [ "redis-server", "--requirepass", "changeme" ]
+    ports:
+      - '6379:6379'
+  minio:
+    image: 'minio/minio:latest'
+    container_name: quorum-minio
+    environment:
+      - 'MINIO_ROOT_USER=changeme'
+      - 'MINIO_ROOT_PASSWORD=changeme_minio'
+    ports:
+        - '9000:9000'
+        - '9001:9001'
+    command: server --address ":9000" --console-address ":9001" /data
+    volumes:
+      - minio-data:/data<
+  h2:
+    image: oscarfonts/h2
+    container_name: quorum-h2
+    ports:
+      - "1521:1521"
+      - "81:81"
+    environment:
+      - 'H2_OPTIONS=-ifNotExists'
+    volumes:
+      - h2-data:/opt/h2-data
+
+  discovery-server:
+      platform: linux/amd64
+      build: quorum-discovery
+      ports:
+        - "8761:8761"
+      healthcheck:
+        test: "curl --fail localhost:8761/actuator/health || exit 1"
+        interval: 7s
+        timeout: 3s
+
+  api-gateway:
+      platform: linux/amd64
+      build: quorum-api-gateway
+      ports:
+        - "9043:9043"
+      depends_on:
+        discovery-server:
+          condition: service_started
+      environment:
+        server.port: 9043
+        eureka.client.registerWithEureka: true
+        eureka.client.service-url.defaultZone: "http://discovery-server:8761/eureka"
+        spring.cloud.gateway.globalcors.corsConfigurations.[/**].allowedOrigins: '*'
+        spring.cloud.gateway.globalcors.corsConfigurations.[/**].allowedMethods: 'GET,POST,PUT,DELETE,OPTIONS'
+        spring.cloud.gateway.globalcors.corsConfigurations.[/**].allowedHeaders: '*'
+        #spring.cloud.gateway.globalcors.corsConfigurations.[/**].withCredentials: 'true'
+
+
+  quorum-manager-instance1:
+    platform: linux/amd64
+    build: quorum-manager
+    ports:
+      - "8080:8080"
+    depends_on:
+      h2:
+        condition: service_started
+      discovery-server:
+        condition: service_started
+    environment:
+      spring.datasource.url: "jdbc:h2:tcp://h2:1521/quorumdb"
+      minio.url: "http://minio:9000"
+      spring.rabbitmq.host: "rabbitmq"
+      server.port: 8080
+      eureka.client.service-url.defaultZone: "http://discovery-server:8761/eureka"
+      spring.data.redis.host: "redis"
+
+  quorum-manager-instance2:
+    platform: linux/amd64
+    build: quorum-manager
+    ports:
+      - "8086:8086"
+    depends_on:
+      h2:
+        condition: service_started
+      discovery-server:
+        condition: service_started
+
+    environment:
+      spring.datasource.url: "jdbc:h2:tcp://h2:1521/quorumdb"
+      minio.url: "http://minio:9000"
+      spring.rabbitmq.host: "rabbitmq"
+
+      server.port: 8086
+      eureka.client.service-url.defaultZone: "http://discovery-server:8761/eureka"
+      spring.data.redis.host: "redis"
+
+volumes:
+  h2-data:
+  minio-data:

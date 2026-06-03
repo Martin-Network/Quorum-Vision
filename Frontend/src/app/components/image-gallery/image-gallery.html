@@ -1,0 +1,116 @@
+<div class="gallery-container">
+
+
+    <div class="gallery-header">
+        <h1>Images</h1>
+
+        @if (imageList) {
+            <span class="hint">
+        Total: {{ imageList.total }} images
+      </span>
+        }
+
+        @if (error) {
+            <span class="error">{{ error }}</span>
+        }
+    </div>
+
+    @if (loading) {
+        <p>Loading images…</p>
+    } @else if (imageList) {
+        <table class="image-table">
+            <thead>
+            <tr>
+                <th>Preview</th>
+
+                <th>ID</th>
+                <th>Status</th>
+                <th>Label</th>
+                <th>Hash</th>
+                <th>Codec</th>
+                <th>Quality</th>
+                <th>Bandwidth</th>
+
+
+            </tr>
+            </thead>
+
+            <tbody>
+                @for (image of imageList.items; track image.id) {
+                    <tr class="clickable-row" (click)="openImage(image.id)">
+
+                        <td class="preview-cell">
+                            @if (image.status !== 'READY') {
+                                <div class="thumb-unavailable">NOT READY</div>
+                            } @else if (thumbUrl[image.id]) {
+                                <img class="thumbnail" [src]="thumbUrl[image.id]" alt="thumb" />
+                            } @else {
+                                <span class="preview-placeholder">
+                        @if (thumbLoading.has(image.id)) { Loading… } @else { — }
+                        </span>
+                            }
+                        </td>
+
+                        <td class="mono">{{ image.id }}</td>
+
+                        <td>
+                        <span class="status" [ngClass]="image.status">
+                          {{ image.status }}
+                        </span>
+                        </td>
+
+                        <td>
+                            @if (!isAdmin) {
+                                {{ image.label }}
+                            } @else {
+                                @if (editingLabel[image.id] !== undefined) {
+                                    <input
+                                            type="text"
+                                            [ngModel]="editingLabel[image.id]"
+                                            (ngModelChange)="editingLabel[image.id] = $event"
+                                            [disabled]="savingLabelFor === image.id"
+                                            (click)="$event.stopPropagation()"
+                                    />
+
+                                    <button (click)="$event.stopPropagation(); saveLabel(image)">Save</button>
+                                    <button (click)="$event.stopPropagation(); cancelEditing(image.id)">Cancel</button>
+                                } @else {
+                                    {{ image.label }}
+                                    <button (click)="$event.stopPropagation(); startEditing(image)">Edit</button>                                }
+                            }
+                        </td>
+
+                        <td class="mono">{{ image.hash || '—' }}</td>
+                        <td>{{ image.codec || '—' }}</td>
+                        <td>{{ image.quality ?? '—' }}</td>
+                        <td>{{ image.bandwidth || '—' }}</td>
+                    </tr>
+                }
+            </tbody>
+        </table>
+
+        @if (imageList && totalPages > 1) {
+            <div class="pagination">
+                <button 
+                    [disabled]="!canGoToPreviousPage || loading" 
+                    (click)="goToPreviousPage()">
+                    Previous
+                </button>
+                
+                <span class="page-info">
+                    Page {{ currentPage + 1 }} of {{ totalPages }}
+                    ({{ imageList.total }} total images)
+                </span>
+                
+                <button 
+                    [disabled]="!canGoToNextPage || loading" 
+                    (click)="goToNextPage()">
+                    Next
+                </button>
+            </div>
+        }
+    } @else {
+        <p>No images available.</p>
+    }
+
+</div>

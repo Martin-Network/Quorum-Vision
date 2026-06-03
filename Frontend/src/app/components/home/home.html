@@ -1,0 +1,38 @@
+<div class="home-container">
+  <section class="intro">
+    <h1>Welcome to Cat Island Dashboard</h1>
+    <p>
+      This frontend lets you browse and inspect images stored via the Storage Query Service.
+      Please select how you want to interact with the system for this session.
+    </p>
+  </section>
+
+  <section class="role-selection">
+    <div class="role-card user" (click)="selectRole('USER')">
+      <h2>User</h2>
+      <p>
+        Browse available images and their metadata.
+        No direct control over replication or storage configuration.
+      </p>
+      <ul>
+        <li>View images and thumbnails</li>
+        <li>See processing status</li>
+        <li>Later: request re-processing, etc.</li>
+      </ul>
+      <button type="button">Continue as User</button>
+    </div>
+
+    <div class="role-card admin" (click)="selectRole('ADMIN')">
+      <h2>Admin</h2>
+      <p>
+        Inspect all images and later manage labels and storage configuration.
+      </p>
+      <ul>
+        <li>Full access to image list</li>
+        <li>See all labels</li>
+        <li>Later: update labels & quorum settings</li>
+      </ul>
+      <button type="button">Continue as Admin</button>
+    </div>
+  </section>
+</div>

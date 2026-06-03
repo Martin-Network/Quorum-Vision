@@ -1,0 +1,418 @@
+services:
+  rabbitmq:
+    image: rabbitmq:3.13-management
+    container_name: ${ENVFILE_RABBITMQ_HOST}
+    networks:
+      - image-registry-network
+      - inference-service-network
+      - metadata-service-network
+      - quorum-manager-network
+    ports:
+      - "${ENVFILE_RABBITMQ_PORT}:5672"
+      - "${ENVFILE_RABBITMQ_MANAGEMENT_PORT}:15672"
+    environment:
+      RABBITMQ_DEFAULT_USER: ${ENVFILE_RABBITMQ_USER}
+      RABBITMQ_DEFAULT_PASS: ${ENVFILE_RABBITMQ_PASSWORD}
+      RABBITMQ_DEFAULT_VHOST: ${ENVFILE_RABBITMQ_VHOST}
+      RABBITMQ_NODENAME: rabbit@localhost
+      RABBITMQ_SERVER_ADDITIONAL_ERL_ARGS: "-setcookie secret_cookie"
+    healthcheck:
+      test: [ "CMD", "rabbitmq-diagnostics", "--erlang-cookie", "secret_cookie", "ping" ]
+      interval: 10s
+      timeout: 3s
+      retries: 30
+
+  mosquitto:
+    image: eclipse-mosquitto:2.0
+    container_name: ${ENVFILE_MOSQUITTO_HOST}
+    networks:
+      - sensor-service-network
+      - image-registry-network
+    ports:
+      - "${ENVFILE_MOSQUITTO_PORT}:1883"
+    volumes:
+      - ./volumes/${ENVFILE_MOSQUITTO_HOST}-data/config:/mosquitto/config
+      - ./volumes/${ENVFILE_MOSQUITTO_HOST}-data/data:/mosquitto/data
+      - ./volumes/${ENVFILE_MOSQUITTO_HOST}-data/log:/mosquitto/log
+
+  mongodb:
+    image: mongo:7.0
+    container_name: ${ENVFILE_MONGODB_HOST}
+    networks:
+      - metadata-service-network
+    ports:
+      - "${ENVFILE_MONGODB_PORT}:27017"
+    environment:
+      MONGO_INITDB_ROOT_USERNAME: ${ENVFILE_MONGODB_USER}
+      MONGO_INITDB_ROOT_PASSWORD: ${ENVFILE_MONGODB_PASSWORD}
+
+  redis:
+    image: redis:8.4
+    container_name: ${ENVFILE_REDIS_HOST}
+    networks:
+      - quorum-manager-network
+    environment:
+      REDIS_PASSWORD: ${ENVFILE_REDIS_PASSWORD}
+    command: [ "redis-server", "--requirepass", "${ENVFILE_REDIS_PASSWORD}" ]
+    ports:
+      - '${ENVFILE_REDIS_PORT}:6379'
+
+  minio:
+    image: 'minio/minio:RELEASE.2025-09-07T16-13-09Z'
+    container_name: minio
+    networks:
+      - inference-service-network
+      - quorum-manager-network
+    environment:
+      MINIO_ROOT_USER: ${ENVFILE_MINIO_USER}
+      MINIO_ROOT_PASSWORD: ${ENVFILE_MINIO_PASSWORD}
+    ports:
+      - '${ENVFILE_MINIO_S3_API_PORT}:9000'
+      - '${ENVFILE_MINIO_S3_CONSOLE_PORT}:9001'
+    command: server --address ":9000" --console-address ":9001" /data
+    volumes:
+      - ./volumes/minio-data:/data
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:9000/minio/health/live"]
+      interval: 10s
+      timeout: 3s
+      retries: 30
+      start_period: 10s
+
+  h2:
+    image: thomseno/h2:2.4.240
+    container_name: ${ENVFILE_H2_HOST}
+    networks:
+      - quorum-manager-network
+    ports:
+      - '${ENVFILE_H2_PORT}:9092'
+      - '${ENVFILE_H2_WEB_PORT}:8082'
+    volumes:
+      - ./volumes/${ENVFILE_H2_HOST}-data:/opt/h2-data
+    environment:
+      - 'H2_OPTIONS=-ifNotExists -tcpAllowOthers'
+    healthcheck:
+      test: ["CMD-SHELL", "java -cp \"$(find / -name 'h2*.jar' | head -1)\" org.h2.tools.Server -help >/dev/null 2>&1 || exit 1"]
+      interval: 10s
+      timeout: 3s
+      retries: 30
+      start_period: 10s
+
+  sensor-service:
+    build:
+      context: ./sensor-service
+      dockerfile: Dockerfile
+    image: sensor-service:latest
+    container_name: ${ENVFILE_SENSOR_SERVICE_HOST}
+    networks:
+      - sensor-service-network
+    environment:
+      MQTT_BROKER_HOST: ${ENVFILE_MOSQUITTO_HOST}
+      MQTT_BROKER_PORT: ${ENVFILE_MOSQUITTO_PORT}
+      MQTT_TOPIC_SENSOR_CAPTURED: sensor.captured
+      IMAGE_DATASET_PATH: /dataset
+      BANDWIDTH_CYCLE_SECONDS: ${ENVFILE_BANDWIDTH_CYCLE_SECONDS:-5}
+      COMPRESSION_CODEC: webp
+    volumes:
+      - ./volumes/${ENVFILE_SENSOR_SERVICE_HOST}-data/dataset:/dataset
+    depends_on:
+      mosquitto:
+        condition: service_started
+      quorum-manager-instance1:
+        condition: service_healthy
+      quorum-manager-instance2:
+        condition: service_healthy
+      image-registry-service:
+        condition: service_healthy
+
+  image-registry-service:
+    build:
+      context: ./image-registry-service
+      dockerfile: Dockerfile
+    image: image-registry-service:latest
+    container_name: ${ENVFILE_IMAGE_REGISTRY_SERVICE_HOST}
+    networks:
+      - image-registry-network
+    ports:
+      - "${ENVFILE_IMAGE_REGISTRY_SERVICE_PORT}:8084"
+    environment:
+      SPRING_PROFILES_ACTIVE: docker
+      SPRING_RABBITMQ_HOST: ${ENVFILE_RABBITMQ_HOST}
+      SPRING_RABBITMQ_USERNAME: ${ENVFILE_RABBITMQ_USER}
+      SPRING_RABBITMQ_PASSWORD: ${ENVFILE_RABBITMQ_PASSWORD}
+      METADATA_SERVICE_URL: http://${ENVFILE_METADATA_SERVICE_HOST}:8083
+      MQTT_BROKER_URL: tcp://${ENVFILE_MOSQUITTO_HOST}:${ENVFILE_MOSQUITTO_PORT}
+      MQTT_CLIENT_ID: image-registry-service
+      MQTT_TOPIC_SENSOR_CAPTURED: ${MQTT_TOPIC_SENSOR_CAPTURED:-sensor.captured}
+      RABBITMQ_QUEUE_NAME_ASYNC_CLASSIFY: ${ENVFILE_RABBITMQ_QUEUE_NAME_INFERENCE_SERVICE_ASYNC_CLASSIFY:-inference.service.async.classify}
+      RABBITMQ_QUEUE_NAME_ASYNC_STORE_IMAGE: ${ENVFILE_RABBITMQ_QUEUE_NAME_QUORUM_MANAGER_ASYNC_STORE_IMAGE:-quorum.manager.async.store.image}
+    depends_on:
+      - rabbitmq
+      - mosquitto
+      - metadata-service
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:8084/actuator/health"]
+      interval: 10s
+      timeout: 3s
+      retries: 30
+      start_period: 10s
+
+  metadata-service:
+    build:
+      context: ./metadata-service
+      dockerfile: Dockerfile
+    image: metadata-service:latest
+    container_name: ${ENVFILE_METADATA_SERVICE_HOST}
+    networks:
+      - metadata-service-network
+      - storage-query-service-network
+      - image-registry-network
+    ports:
+      - "8083:8083"
+    environment:
+      SPRING_PROFILES_ACTIVE: docker
+      SPRING_DATA_MONGODB_HOST: ${ENVFILE_MONGODB_HOST}
+      SPRING_DATA_MONGODB_PORT: ${ENVFILE_MONGODB_PORT}
+      SPRING_DATA_MONGODB_DATABASE: metadata
+      MONGODB_USERNAME: ${ENVFILE_MONGODB_USER}
+      MONGODB_PASSWORD: ${ENVFILE_MONGODB_PASSWORD}
+      SPRING_RABBITMQ_HOST: ${ENVFILE_RABBITMQ_HOST}
+      SPRING_RABBITMQ_PORT: ${ENVFILE_RABBITMQ_PORT}
+      SPRING_RABBITMQ_USERNAME: ${ENVFILE_RABBITMQ_USER}
+      SPRING_RABBITMQ_PASSWORD: ${ENVFILE_RABBITMQ_PASSWORD}
+      RABBITMQ_QUEUE_NAME_ASYNC_UPDATE_LABEL: ${ENVFILE_RABBITMQ_QUEUE_NAME_METADATA_SERVICE_ASYNC_UPDATE_LABEL}
+      RABBITMQ_QUEUE_NAME_ASYNC_ADD_HASH: ${ENVFILE_RABBITMQ_QUEUE_NAME_QUORUM_MANAGER_ASYNC_ADD_HASH}
+    depends_on:
+      - mongodb
+
+  inference-model-uploader:
+    build:
+      context: ./inference-service/model-uploader
+      dockerfile: Dockerfile
+    image: inference-model-uploader:latest
+    container_name: inference-model-uploader
+    networks:
+      - inference-service-network
+    volumes:
+      - ./resources/weights:/weights:ro
+    environment:
+      MINIO_HOST: ${ENVFILE_MINIO_HOST}:${ENVFILE_MINIO_S3_API_PORT}
+      MINIO_ACCESS_KEY: ${ENVFILE_MINIO_USER}
+      MINIO_SECRET_KEY: ${ENVFILE_MINIO_PASSWORD}
+      MINIO_BUCKET: ${ENVFILE_MINIO_MODEL_BUCKET}
+    depends_on:
+      minio:
+        condition: service_healthy
+    stdin_open: true
+    tty: true
+    restart: "no"
+
+  inference-service:
+    build:
+      context: ./inference-service
+      dockerfile: Dockerfile
+    image: inference-service:latest
+    networks:
+      - inference-service-network
+    environment:
+      RABBITMQ_HOST: ${ENVFILE_RABBITMQ_HOST}
+      RABBITMQ_PORT: ${ENVFILE_RABBITMQ_PORT}
+      RABBITMQ_USER: ${ENVFILE_RABBITMQ_USER}
+      RABBITMQ_PASSWORD: ${ENVFILE_RABBITMQ_PASSWORD}
+      RABBITMQ_VHOST: ${ENVFILE_RABBITMQ_VHOST}
+      RABBITMQ_EXCHANGE_NAME: ${ENVFILE_RABBITMQ_EXCHANGE_NAME}
+      RABBITMQ_QUEUE_NAME_CONSUME: ${ENVFILE_RABBITMQ_QUEUE_NAME_INFERENCE_SERVICE_ASYNC_CLASSIFY}
+      RABBITMQ_QUEUE_NAME_PUBLISH: ${ENVFILE_RABBITMQ_QUEUE_NAME_METADATA_SERVICE_ASYNC_UPDATE_LABEL}
+      MINIO_HOST: ${ENVFILE_MINIO_HOST}:${ENVFILE_MINIO_S3_API_PORT}
+      MINIO_USER: ${ENVFILE_MINIO_USER}
+      MINIO_PASSWORD: ${ENVFILE_MINIO_PASSWORD}
+      MINIO_BUCKET: models
+      MODEL_NAME: catcnn_torchscript.pt
+    depends_on:
+      rabbitmq:
+        condition: service_healthy
+      minio:
+        condition: service_healthy
+      image-registry-service:
+        condition: service_started
+      metadata-service:
+        condition: service_started
+    deploy:
+      mode: replicated
+      replicas: 3
+
+  storage-query-service:
+    build:
+      context: ./storage-query-service
+      dockerfile: Dockerfile
+    image: storage-query-service:latest
+    container_name: storage-query-service
+    networks:
+      - storage-query-service-network
+      - quorum-manager-network
+    environment:
+      API_GATEWAY_URL: "http://${ENVFILE_API_GATEWAY_HOST}:${ENVFILE_API_GATEWAY_PORT}"
+      METADATA_SERVICE_URL: "http://${ENVFILE_METADATA_SERVICE_HOST}:${ENVFILE_METADATA_SERVICE_PORT}"
+      SPRING_RABBITMQ_HOST: ${ENVFILE_RABBITMQ_HOST}
+      SPRING_RABBITMQ_PORT: ${ENVFILE_RABBITMQ_PORT}
+      SPRING_RABBITMQ_USERNAME: ${ENVFILE_RABBITMQ_USER}
+      SPRING_RABBITMQ_PASSWORD: ${ENVFILE_RABBITMQ_PASSWORD}
+    depends_on:
+      - rabbitmq
+      - redis
+      - minio
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:8090/actuator/health"]
+      interval: 10s
+      timeout: 3s
+      retries: 30
+      start_period: 10s
+
+  frontend:
+    build:
+      context: ./Frontend
+      dockerfile: Dockerfile
+    image: frontend:latest
+    container_name: frontend
+    networks:
+      - storage-query-service-network
+      - quorum-manager-network
+    ports:
+      - '${ENVFILE_FRONTEND_PORT}:4200'
+    environment:
+      STORAGE_QUERY_SERVICE_URL: "http://${ENVFILE_STORAGE_QUERY_SERVICE_HOST}:${ENVFILE_STORAGE_QUERY_SERVICE_PORT}"
+      API_GATEWAY_URL: "http://${ENVFILE_API_GATEWAY_HOST}:${ENVFILE_API_GATEWAY_PORT}"
+    depends_on:
+      - storage-query-service
+      - api-gateway
+
+  discovery-server:
+    build:
+      context: ./quorum-discovery
+      dockerfile: Dockerfile
+    image: quorum-discovery:latest
+    container_name: ${ENVFILE_DISCOVERY_SERVER_HOST}
+    networks:
+      - quorum-manager-network
+    ports:
+      - '${ENVFILE_DISCOVERY_SERVER_PORT}:8761'
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:8761/actuator/health"]
+      interval: 10s
+      timeout: 3s
+      retries: 30
+      start_period: 10s
+
+  api-gateway:
+    build:
+      context: ./quorum-api-gateway
+      dockerfile: Dockerfile
+    image: quorum-api-gateway:latest
+    container_name: ${ENVFILE_API_GATEWAY_HOST}
+    networks:
+      - quorum-manager-network
+      - storage-query-service-network
+    ports:
+      - '${ENVFILE_API_GATEWAY_PORT}:9043'
+    depends_on:
+      discovery-server:
+        condition: service_healthy
+      storage-query-service:
+        condition: service_healthy
+      quorum-manager-instance1:
+        condition: service_healthy
+      quorum-manager-instance2:
+        condition: service_healthy
+    environment:
+      server.port: 9043
+      DISCOVERY_SERVER_URL: "http://${ENVFILE_DISCOVERY_SERVER_HOST}:${ENVFILE_DISCOVERY_SERVER_PORT}/eureka"
+      #spring.cloud.gateway.globalcors.corsConfigurations.[/**].withCredentials: 'true'
+
+  quorum-manager-instance1:
+    build:
+      context: ./quorum-manager
+      dockerfile: Dockerfile
+    image: quorum-manager:latest
+    container_name: quorum-manager-instance1
+    networks:
+      - quorum-manager-network
+    ports:
+      - "8080:8080"
+    depends_on:
+      h2:
+        condition: service_started
+      discovery-server:
+        condition: service_started
+    environment:
+      server.port: 8080
+      RABBITMQ_HOST: ${ENVFILE_RABBITMQ_HOST}
+      RABBITMQ_PORT: ${ENVFILE_RABBITMQ_PORT}
+      RABBITMQ_USER: ${ENVFILE_RABBITMQ_USER}
+      RABBITMQ_PASSWORD: ${ENVFILE_RABBITMQ_PASSWORD}
+      RABBITMQ_QUEUE_NAME_ASYNC_STORE_IMAGE: ${ENVFILE_RABBITMQ_QUEUE_NAME_QUORUM_MANAGER_ASYNC_STORE_IMAGE}
+      RABBITMQ_QUEUE_NAME_ASYNC_ADD_HASH: ${ENVFILE_RABBITMQ_QUEUE_NAME_QUORUM_MANAGER_ASYNC_ADD_HASH}
+      REDIS_HOST: ${ENVFILE_REDIS_HOST}
+      REDIS_PORT: ${ENVFILE_REDIS_PORT}
+      REDIS_PASSWORD: ${ENVFILE_REDIS_PASSWORD}
+      MINIO_URL: "http://${ENVFILE_MINIO_HOST}:${ENVFILE_MINIO_S3_API_PORT}"
+      MINIO_USER: ${ENVFILE_MINIO_USER}
+      MINIO_PASSWORD: ${ENVFILE_MINIO_PASSWORD}
+      H2_URL: "jdbc:h2:tcp://${ENVFILE_H2_HOST}:${ENVFILE_H2_PORT}/quorumdb"
+      DISCOVERY_SERVER_URL: "http://${ENVFILE_DISCOVERY_SERVER_HOST}:${ENVFILE_DISCOVERY_SERVER_PORT}/eureka"
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:8080/actuator/health"]
+      interval: 10s
+      timeout: 3s
+      retries: 30
+      start_period: 10s
+
+  quorum-manager-instance2:
+    image: quorum-manager:latest
+    container_name: quorum-manager-instance2
+    networks:
+        - quorum-manager-network
+    ports:
+      - "8086:8086"
+    depends_on:
+      h2:
+        condition: service_started
+      discovery-server:
+        condition: service_started
+    environment:
+      server.port: 8086
+      RABBITMQ_HOST: ${ENVFILE_RABBITMQ_HOST}
+      RABBITMQ_PORT: ${ENVFILE_RABBITMQ_PORT}
+      RABBITMQ_USER: ${ENVFILE_RABBITMQ_USER}
+      RABBITMQ_PASSWORD: ${ENVFILE_RABBITMQ_PASSWORD}
+      RABBITMQ_QUEUE_NAME_ASYNC_STORE_IMAGE: ${ENVFILE_RABBITMQ_QUEUE_NAME_QUORUM_MANAGER_ASYNC_STORE_IMAGE}
+      RABBITMQ_QUEUE_NAME_ASYNC_ADD_HASH: ${ENVFILE_RABBITMQ_QUEUE_NAME_QUORUM_MANAGER_ASYNC_ADD_HASH}
+      REDIS_HOST: ${ENVFILE_REDIS_HOST}
+      REDIS_PORT: ${ENVFILE_REDIS_PORT}
+      REDIS_PASSWORD: ${ENVFILE_REDIS_PASSWORD}
+      MINIO_URL: "http://${ENVFILE_MINIO_HOST}:${ENVFILE_MINIO_S3_API_PORT}"
+      MINIO_USER: ${ENVFILE_MINIO_USER}
+      MINIO_PASSWORD: ${ENVFILE_MINIO_PASSWORD}
+      H2_URL: "jdbc:h2:tcp://${ENVFILE_H2_HOST}:${ENVFILE_H2_PORT}/quorumdb"
+      DISCOVERY_SERVER_URL: "http://${ENVFILE_DISCOVERY_SERVER_HOST}:${ENVFILE_DISCOVERY_SERVER_PORT}/eureka"
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:8086/actuator/health"]
+      interval: 10s
+      timeout: 3s
+      retries: 30
+      start_period: 10s
+
+networks:
+  sensor-service-network:
+    driver: bridge
+  image-registry-network:
+    driver: bridge
+  inference-service-network:
+    driver: bridge
+  metadata-service-network:
+    driver: bridge
+  quorum-manager-network:
+    driver: bridge
+  storage-service-network:
+    driver: bridge
+  storage-query-service-network:
+    driver: bridge

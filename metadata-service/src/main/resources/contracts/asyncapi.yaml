@@ -1,0 +1,152 @@
+asyncapi: 3.0.0
+info:
+  title: Metadata Service Async API Contract
+  version: 0.1.0
+  description: >
+    Asynchronous message contracts for the Metadata Service. The service subscribes
+    to messages from the quorum manager (hash updates) and inference service (label
+    updates) via RabbitMQ/AMQP.
+    
+    When a hash update is received, the metadata service sets the image status to READY,
+    making it visible to users. Label updates enrich the metadata with classification
+    results from the DNN inference engine.
+    
+    Stage 1: Contract definitions only. Message handler implementation deferred.
+defaultContentType: application/json
+servers:
+  amqp-bus:
+    host: rabbitmq
+    port: 5672
+    protocol: amqp
+    description: RabbitMQ message broker for async communication
+    variables:
+      hostname:
+        default: rabbitmq
+        description: RabbitMQ hostname
+      port:
+        default: "5672"
+        description: RabbitMQ AMQP port
+channels:
+  metadata.hash.update:
+    address: metadata.hash.update
+    description: >
+      Channel for hash update messages from quorum manager. After the quorum manager
+      successfully replicates an image to N buckets and computes the hash, it publishes
+      a hash update message. Receiving this message triggers the metadata service to
+      update the image status from NOT_READY to READY, making the image visible to users.
+    messages:
+      HashUpdate:
+        $ref: '#/components/messages/HashUpdate'
+  metadata.label.update:
+    address: metadata.label.update
+    description: >
+      Channel for label update messages from inference service. The inference service
+      processes images through a CNN and publishes classification labels. If no label
+      is available yet, the default value NO_LABEL is used. Labels can also be updated
+      by users/admins through the synchronous UPDATE_LABEL endpoint.
+    messages:
+      LabelUpdate:
+        $ref: '#/components/messages/LabelUpdate'
+operations:
+  onHashUpdate:
+    action: receive
+    channel:
+      $ref: '#/channels/metadata.hash.update'
+    title: Receive hash update from quorum manager
+    description: >
+      Metadata service subscribes to hash updates. Upon receipt, updates the image
+      metadata with the hash and changes status to READY.
+    messages:
+      - $ref: '#/channels/metadata.hash.update/messages/HashUpdate'
+  onLabelUpdate:
+    action: receive
+    channel:
+      $ref: '#/channels/metadata.label.update'
+    title: Receive label update from inference service
+    description: >
+      Metadata service subscribes to label updates. Updates the image metadata with
+      the classification label from the DNN inference engine.
+    messages:
+      - $ref: '#/channels/metadata.label.update/messages/LabelUpdate'
+components:
+  messages:
+    HashUpdate:
+      name: HashUpdate
+      title: Hash Update Message
+      summary: Message containing image hash after replication
+      description: >
+        Published by quorum manager after successfully replicating an image to N buckets
+        and computing its hash. The hash is cached in Redis and used for corruption detection
+        when retrieving images. Receiving this message triggers status change to READY.
+      contentType: application/json
+      payload:
+        $ref: '#/components/schemas/HashUpdatePayload'
+      examples:
+        - payload:
+            imageId: "550e8400-e29b-41d4-a716-446655440000"
+            hash: "sha256:a1b2c3d4e5f6789012345678901234567890abcdef1234567890abcdef123456"
+            timestamp: "2025-01-11T10:30:15Z"
+    LabelUpdate:
+      name: LabelUpdate
+      title: Label Update Message
+      summary: Message containing image classification label
+      description: >
+        Published by inference service after processing an image through the CNN.
+        Contains the classification label (e.g., cat breed). Default label is NO_LABEL
+        if classification is not yet available. Labels can be updated later by users/admins.
+      contentType: application/json
+      payload:
+        $ref: '#/components/schemas/LabelUpdatePayload'
+      examples:
+        - payload:
+            imageId: "550e8400-e29b-41d4-a716-446655440000"
+            label: "Persian Cat"
+            timestamp: "2025-01-11T10:30:20Z"
+        - payload:
+            imageId: "550e8400-e29b-41d4-a716-446655440001"
+            label: "NO_LABEL"
+            timestamp: "2025-01-11T10:30:25Z"
+  schemas:
+    HashUpdatePayload:
+      type: object
+      required: [imageId, hash, timestamp]
+      description: Payload for hash update messages from quorum manager
+      properties:
+        imageId:
+          type: string
+          format: uuid
+          description: Unique identifier of the image
+          example: "550e8400-e29b-41d4-a716-446655440000"
+        hash:
+          type: string
+          pattern: '^[a-f0-9]{64}$|^sha256:[a-f0-9]{64}$'
+          description: >
+            Hash value computed by quorum manager (SHA-256). Used for corruption
+            detection when retrieving images. Cached in Redis by quorum manager.
+          example: "sha256:a1b2c3d4e5f6789012345678901234567890abcdef1234567890abcdef123456"
+        timestamp:
+          type: string
+          format: date-time
+          description: Timestamp when the hash was computed by quorum manager
+          example: "2025-01-11T10:30:15Z"
+    LabelUpdatePayload:
+      type: object
+      required: [imageId, label, timestamp]
+      description: Payload for label update messages from inference service
+      properties:
+        imageId:
+          type: string
+          format: uuid
+          description: Unique identifier of the image
+          example: "550e8400-e29b-41d4-a716-446655440000"
+        label:
+          type: string
+          description: >
+            Classification label from the DNN inference engine (e.g., cat breed name).
+            Default value is NO_LABEL if classification is not yet available or failed.
+          example: "Persian Cat"
+        timestamp:
+          type: string
+          format: date-time
+          description: Timestamp when the label was assigned by inference service
+          example: "2025-01-11T10:30:20Z"

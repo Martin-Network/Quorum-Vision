@@ -1,0 +1,362 @@
+openapi: 3.0.3
+info:
+  title: Storage Query Service API
+  version: 0.1.0
+  description: >
+    REST API of the Storage Query Service. Provides image listing for the UI,
+    image/thumbnail retrieval (binary), and label updates.
+servers:
+  - url: http://localhost:8090
+    description: Local development
+  - url: 'TODO for deployment'
+    description: Deployment
+tags:
+  - name: Images
+    description: Image listing and retrieval
+  - name: Labels
+    description: Label update operations
+
+paths:
+  /api/images_list:
+    get:
+      tags: [Images]
+      operationId: getImagesList
+      summary: List images (paged) with optional status filter
+      description: >
+        Returns a page of images with metadata needed by the frontend.
+        The thumbnail URL is provided per image item.
+      parameters:
+        - name: page
+          in: query
+          description: Page number (0-based)
+          required: false
+          schema:
+            type: integer
+            format: int32
+            minimum: 0
+            default: 0
+        - name: size
+          in: query
+          description: Page size
+          required: false
+          schema:
+            type: integer
+            format: int32
+            minimum: 1
+            maximum: 200
+            default: 20
+        - name: status
+          in: query
+          description: Image status filter. READY (default), NOT_READY, or ALL. NOT_READY and ALL require ADMIN role.
+          required: false
+          schema:
+            $ref: "#/components/schemas/ImageStatus"
+          example: READY
+        - name: X-ROLE
+          in: header
+          description: User role (USER or ADMIN). Defaults to USER if not provided.
+          required: false
+          schema:
+            type: string
+            enum: [USER, ADMIN]
+            default: USER
+      responses:
+        "200":
+          description: Paged image list
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ImageListDto"
+              examples:
+                example:
+                  value:
+                    page: 0
+                    size: 20
+                    total: 2
+                    items:
+                      - id: "image-1"
+                        status: "READY"
+                        label: "NO_LABEL"
+                        codec: "WEBP"
+                        quality: 50
+                        thumbnailUrl: "/api/images/image-1/thumbnail"
+                      - id: "image-2"
+                        status: "NOT_READY"
+                        label: "NO_LABEL"
+                        codec: "WEBP"
+                        quality: 50
+                        thumbnailUrl: "/api/images/image-2/thumbnail"
+        "403":
+          description: Forbidden - User does not have permission to access NOT_READY or ALL status
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "400":
+          description: Invalid request parameters
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "500":
+          description: Internal server error
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+
+  /api/images/{id}:
+    get:
+      tags: [Images]
+      operationId: getImage
+      summary: Get full image
+      description: Returns the full image data.
+      parameters:
+        - name: id
+          in: path
+          required: true
+          description: Image ID (UUID)
+          schema:
+            type: string
+            format: uuid
+            example: "550e8400-e29b-41d4-a716-446655440000"
+      responses:
+        "200":
+          description: Full image binary
+          headers:
+            X-Image-Id:
+              description: Echoed image id
+              schema:
+                type: string
+            Content-Type:
+              description: Media type of the image
+              schema:
+                type: string
+                example: image/webp
+          content:
+            image/webp:
+              schema:
+                type: string
+                format: binary
+        "404":
+          description: Image not found
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "500":
+          description: Internal server error
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+
+  /api/images/{id}/thumbnail:
+    get:
+      tags: [Images]
+      operationId: getThumbnail
+      summary: Get thumbnail
+      description: Returns a thumbnail image.
+      parameters:
+        - name: id
+          in: path
+          required: true
+          description: Image ID (UUID)
+          schema:
+            type: string
+            format: uuid
+            example: "550e8400-e29b-41d4-a716-446655440000"
+      responses:
+        "200":
+          description: Thumbnail binary
+          headers:
+            X-Image-Id:
+              description: Echoed image id
+              schema:
+                type: string
+            X-Thumbnail:
+              description: Marks this response as thumbnail
+              schema:
+                type: string
+                example: "true"
+            Content-Type:
+              description: Media type of the thumbnail
+              schema:
+                type: string
+                example: image/webp
+          content:
+            image/webp:
+              schema:
+                type: string
+                format: binary
+        "404":
+          description: Thumbnail not found
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "500":
+          description: Internal server error
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+
+  /api/images/{id}/label:
+    put:
+      tags: [Labels]
+      operationId: updateLabel
+      summary: Update image label
+      description: Updates the label for a given image ID. Returns no content on success.
+      parameters:
+        - name: id
+          in: path
+          required: true
+          description: Image ID (UUID)
+          schema:
+            type: string
+            format: uuid
+            example: "550e8400-e29b-41d4-a716-446655440000"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/LabelUpdateDto"
+            examples:
+              example:
+                value:
+                  label: "CAT"
+      responses:
+        "204":
+          description: Label updated successfully (No Content)
+        "400":
+          description: Invalid label request
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "404":
+          description: Image not found
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "500":
+          description: Internal server error
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+
+components:
+  schemas:
+    # --------- Enums ---------
+    ImageStatus:
+      type: string
+      description: Status of an image in the pipeline. ALL returns both READY and NOT_READY images (ADMIN only).
+      enum:
+        - READY
+        - NOT_READY
+        - ALL
+      default: READY
+
+    # --------- DTOs ---------
+    ImageListDto:
+      type: object
+      required: [page, size, total, items]
+      properties:
+        page:
+          type: integer
+          format: int32
+          description: Page number (0-based)
+          example: 0
+        size:
+          type: integer
+          format: int32
+          description: Page size
+          example: 20
+        total:
+          type: integer
+          format: int64
+          description: Total number of images matching the filter
+          example: 42
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/ImageListItemDto"
+
+    ImageListItemDto:
+      type: object
+      required: [id, status, label, thumbnailUrl]
+      properties:
+        id:
+          type: string
+          description: Image ID (UUID)
+          example: "550e8400-e29b-41d4-a716-446655440000"
+        status:
+          type: string
+          description: Image status
+          enum: [READY, NOT_READY]
+          example: "READY"
+        label:
+          type: string
+          description: Current label (NO_LABEL or a classification label)
+          example: "NO_LABEL"
+        hash:
+          type: string
+          nullable: true
+          description: Image hash (may be null for NOT_READY images)
+          example: "a1b2c3d4e5f6..."
+        codec:
+          type: string
+          nullable: true
+          description: Encoding/codec used for image storage (may be null)
+          example: "WEBP"
+        quality:
+          type: integer
+          format: int32
+          nullable: true
+          description: Compression quality (e.g., 25 / 50 / 75, may be null)
+          example: 50
+        bandwidth:
+          type: string
+          nullable: true
+          description: Network bandwidth condition (may be null)
+          enum: [HIGH, MEDIUM, LOW]
+          example: "HIGH"
+        thumbnailUrl:
+          type: string
+          description: Relative URL to the thumbnail resource
+          example: "/api/images/550e8400-e29b-41d4-a716-446655440000/thumbnail"
+
+    LabelUpdateDto:
+      type: object
+      required: [label]
+      properties:
+        label:
+          type: string
+          description: New label for the image
+          minLength: 1
+          example: "CAT"
+
+    ErrorResponse:
+      type: object
+      properties:
+        timestamp:
+          type: string
+          format: date-time
+          example: "2025-12-14T12:00:00Z"
+        status:
+          type: integer
+          format: int32
+          example: 400
+        error:
+          type: string
+          example: "Bad Request"
+        message:
+          type: string
+          example: "Invalid parameter 'size'"
+        path:
+          type: string
+          example: "/api/images_list"

@@ -1,0 +1,134 @@
+/* ===== Base reset ===== */
+html, body {
+  margin: 0;
+  padding: 0;
+  font-family: Inter, system-ui, -apple-system, sans-serif;
+  background: #0f172a; /* dark slate */
+}
+
+/* ===== Header ===== */
+.app-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+
+  padding: 0.75rem 1.5rem;
+
+  background: linear-gradient(
+      135deg,
+      #111827,
+      #1f2933
+  );
+
+  color: #e5e7eb;
+
+  border-bottom: 1px solid rgba(255, 255, 255, 0.06);
+  box-shadow: 0 4px 18px rgba(0, 0, 0, 0.35);
+}
+
+/* ===== Left / Title ===== */
+.left {
+  cursor: pointer;
+  display: flex;
+  flex-direction: column;
+  gap: 0.15rem;
+}
+
+.title {
+  font-size: 1rem;
+  font-weight: 600;
+  letter-spacing: 0.3px;
+}
+
+.subtitle {
+  font-size: 0.7rem;
+  opacity: 0.75;
+  letter-spacing: 0.4px;
+}
+
+/* subtle cat-ear accent */
+.left::before {
+  content: "🐾";
+  position: absolute;
+  transform: translate(-1.1rem, 0.1rem);
+  font-size: 0.9rem;
+  opacity: 0.35;
+}
+
+/* ===== Navigation ===== */
+.nav {
+  display: flex;
+  gap: 0.4rem;
+}
+
+.nav button {
+  border: none;
+  padding: 0.4rem 0.9rem;
+  border-radius: 999px;
+
+  background: rgba(255, 255, 255, 0.06);
+  color: #e5e7eb;
+
+  font-size: 0.75rem;
+  font-weight: 500;
+
+  cursor: pointer;
+  transition: all 0.2s ease;
+}
+
+.nav button:hover {
+  background: rgba(255, 255, 255, 0.14);
+  transform: translateY(-1px);
+}
+
+/* ===== Role Indicator ===== */
+.role-indicator {
+  display: flex;
+  align-items: center;
+  gap: 0.6rem;
+
+  font-size: 0.75rem;
+  color: #cbd5f5;
+}
+
+/* role pill */
+.role-indicator strong {
+  padding: 0.15rem 0.55rem;
+  border-radius: 999px;
+
+  background: rgba(76, 175, 80, 0.18);
+  color: #86efac;
+
+  font-weight: 600;
+}
+
+/* ===== Change Role Button ===== */
+.role-indicator .change-role {
+  border: none;
+  padding: 0.35rem 0.75rem;
+  border-radius: 999px;
+
+  background: linear-gradient(
+      135deg,
+      #22c55e,
+      #16a34a
+  );
+  color: #052e16;
+
+  font-size: 0.7rem;
+  font-weight: 600;
+
+  cursor: pointer;
+  transition: all 0.2s ease;
+}
+
+.role-indicator .change-role:hover {
+  filter: brightness(1.1);
+  transform: translateY(-1px);
+}
+
+/* ===== Accessibility ===== */
+button:focus-visible {
+  outline: 2px solid #22c55e;
+  outline-offset: 2px;
+}

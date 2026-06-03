@@ -1,0 +1,69 @@
+asyncapi: 3.0.0
+info:
+  title: Image Registry Service Async Contract
+  version: 0.1.0
+  description: Image Registry consumes sensor events via MQTT and publishes work to inference and quorum services via RabbitMQ (AMQP).
+defaultContentType: application/json
+servers:
+  mqtt-broker:
+    host: mosquitto
+    port: 1883
+    protocol: mqtt
+    description: MQTT broker for consuming sensor events
+  amqp-bus:
+    host: rabbitmq
+    port: 5672
+    protocol: amqp
+    description: RabbitMQ broker for publishing to inference and quorum services
+channels:
+  sensor.captured:
+    address: sensor.captured
+    description: Incoming images from sensor service via MQTT (registry subscribes to topic `sensor.captured`).
+    messages:
+      SensorCaptured:
+        $ref: '#/components/messages/SensorCaptured'
+  registry.inference.request:
+    description: Outgoing envelope toward inference workers after metadata OK.
+    messages:
+      RegistryForwarded:
+        $ref: '#/components/messages/RegistryForwarded'
+  registry.quorum.request:
+    description: Outgoing envelope toward quorum manager instances after metadata OK.
+    messages:
+      RegistryForwarded:
+        $ref: '#/components/messages/RegistryForwarded'
+components:
+  messages:
+    SensorCaptured:
+      name: SensorCaptured
+      title: Sensor published event
+      payload:
+        $ref: '#/components/schemas/SensorEventPayload'
+    RegistryForwarded:
+      name: RegistryForwarded
+      title: Registry validated envelope
+      payload:
+        $ref: '#/components/schemas/RegistryPayload'
+  schemas:
+    SensorEventPayload:
+      type: object
+      properties:
+        id:
+          type: string
+        metadata:
+          type: object
+        image:
+          type: string
+          format: byte
+    RegistryPayload:
+      type: object
+      properties:
+        id:
+          type: string
+        metadata:
+          type: object
+        receivedAt:
+          type: string
+          format: date-time
+
+

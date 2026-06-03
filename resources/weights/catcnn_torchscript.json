@@ -1,0 +1,12 @@
+{
+  "num_classes": 7,
+  "labels": [
+    "egyptian_cat",
+    "jaguar",
+    "lynx",
+    "persian_cat",
+    "siamese_cat",
+    "tabby_cat",
+    "tiger"
+  ]
+}

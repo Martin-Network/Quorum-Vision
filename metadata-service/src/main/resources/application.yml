@@ -1,0 +1,33 @@
+spring:
+  application:
+    name: metadata-service
+  data:
+    mongodb:
+      host: ${MONGODB_HOST:localhost}
+      port: ${MONGODB_PORT:27017}
+      database: ${MONGODB_DATABASE:metadata}
+      username: ${MONGODB_USERNAME:}
+      password: ${MONGODB_PASSWORD:}
+      authentication-database: ${MONGODB_AUTH_DB:admin}
+  rabbitmq:
+    host: ${SPRING_RABBITMQ_HOST:localhost}
+    port: ${SPRING_RABBITMQ_PORT:5672}
+    username: ${SPRING_RABBITMQ_USERNAME:guest}
+    password: ${SPRING_RABBITMQ_PASSWORD:guest}
+  jackson:
+    serialization:
+      write-dates-as-timestamps: false
+
+envs:
+  rabbitmq:
+    queue-name:
+      async-update-label: ${RABBITMQ_QUEUE_NAME_ASYNC_UPDATE_LABEL}
+      async-add-hash: ${RABBITMQ_QUEUE_NAME_ASYNC_ADD_HASH}
+
+server:
+  port: 8083
+
+logging:
+  level:
+    root: INFO
+    at.martinnetwork.metadata: DEBUG

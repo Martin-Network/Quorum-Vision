@@ -1,0 +1,85 @@
+version: "3.9"
+
+services:
+  mosquitto:
+    image: eclipse-mosquitto:2.0
+    container_name: mosquitto
+    ports:
+      - "1883:1883"
+      - "9001:9001"
+    volumes:
+      - ./mosquitto/config:/mosquitto/config
+      - ./mosquitto/data:/mosquitto/data
+      - ./mosquitto/log:/mosquitto/log
+
+  rabbitmq:
+    image: rabbitmq:3.13-management
+    container_name: rabbitmq
+    ports:
+      - "5672:5672"
+      - "15672:15672"
+
+  mongodb:
+    image: mongo:7.0
+    container_name: mongodb
+    ports:
+      - "27017:27017"
+    environment:
+      MONGO_INITDB_ROOT_USERNAME: root
+      MONGO_INITDB_ROOT_PASSWORD: changeme
+
+  sensor-service:
+    build:
+      context: ./sensor-service
+      dockerfile: Dockerfile
+    image: sensor-service:latest
+    container_name: sensor-service
+    ports:
+      - "8081:8081"
+    environment:
+      MQTT_BROKER_URL: tcp://mosquitto:1883
+      MQTT_BROKER_PORT: 1883
+      MQTT_TOPIC_SENSOR_CAPTURED: sensor.captured
+      IMAGE_DATASET_PATH: /app/dataset
+      BANDWIDTH_CYCLE_SECONDS: 5
+      COMPRESSION_CODEC: webp
+    volumes:
+      - ./sensor-service/dataset:/app/dataset
+    depends_on:
+      - mosquitto
+
+  registry-service:
+    image: registry-service:latest
+    container_name: registry-service
+    ports:
+      - "8082:8082"
+    environment:
+      SPRING_PROFILES_ACTIVE: docker
+      SPRING_RABBITMQ_HOST: rabbitmq
+      METADATA_SERVICE_URL: http://metadata-service:8083
+      MQTT_BROKER_URL: tcp://mosquitto:1883
+    depends_on:
+      - rabbitmq
+      - metadata-service
+      - mosquitto
+
+  metadata-service:
+    build:
+      context: ./metadata-service
+      dockerfile: Dockerfile
+    image: metadata-service:latest
+    container_name: metadata-service
+    ports:
+      - "8083:8083"
+    environment:
+      SPRING_PROFILES_ACTIVE: docker
+      SPRING_DATA_MONGODB_HOST: mongodb
+      SPRING_DATA_MONGODB_PORT: 27017
+      SPRING_DATA_MONGODB_DATABASE: metadata
+      MONGODB_USERNAME: root
+      MONGODB_PASSWORD: changeme
+      SPRING_RABBITMQ_HOST: rabbitmq
+    depends_on:
+      - mongodb
+      - rabbitmq
+

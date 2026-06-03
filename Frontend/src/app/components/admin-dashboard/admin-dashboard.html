@@ -1,0 +1,172 @@
+<div class="admin-container">
+
+    <div class="admin-header">
+        <h1>Admin Dashboard</h1>
+        <span class="hint">Quorum Manager admin endpoints</span>
+    </div>
+
+    @if (!isAdmin) {
+        <div class="card">
+            <h2>Access denied</h2>
+            <p>This page is only available for ADMIN.</p>
+        </div>
+    } @else {
+
+        @if (error) {
+            <div class="banner error">{{ error }}</div>
+        }
+        @if (success) {
+            <div class="banner success">{{ success }}</div>
+        }
+
+        @if (loading) {
+            <p>Loading…</p>
+        } @else {
+
+            <div class="grid">
+
+                <div class="card">
+                    <h2>Configuration</h2>
+
+                    <div class="field">
+                        <label>Quorum size r (2–5)</label>
+                        <input type="number" min="2" max="5" [(ngModel)]="quorumSizeR" />
+                        <div class="hint">
+                            Computed buckets N = 2r − 1 = <strong>{{ computedN }}</strong>
+                        </div>
+
+                        <div class="actions">
+                            <button class="primary" (click)="saveQuorumSize()">Save quorum size</button>
+                            <button (click)="loadQuorumSize()">Reload</button>
+                        </div>
+                    </div>
+
+                    <hr />
+
+                    <div class="field">
+                        <label>Bucket capacity (≥ 1)</label>
+                        <input type="number" min="1" [(ngModel)]="bucketCapacity" />
+                        <div class="hint">Default is 50</div>
+
+                        <div class="actions">
+                            <button class="primary" (click)="saveBucketCapacity()">Save bucket capacity</button>
+                            <button (click)="loadBucketCapacity()">Reload</button>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- BUCKETS -->
+                <div class="card">
+                    <h2>Buckets</h2>
+
+                    <div class="actions">
+                        <button (click)="loadBuckets()">Refresh buckets</button>
+                    </div>
+
+                    @if (buckets.length === 0) {
+                        <p>No buckets loaded.</p>
+                    } @else {
+                        <div class="scrollable-table-container">
+                            <table class="image-table">
+                                <thead>
+                                <tr>
+                                    <th>Bucket</th>
+
+                                    <th></th>
+                                </tr>
+                                </thead>
+                                <tbody>
+                                    @for (b of buckets; track b.name) {
+                                        <tr>
+                                            <td class="mono">{{ b.name }}</td>
+
+                                            <td>
+                                                <button (click)="openBucket(b.name)">Open</button>
+                                            </td>
+                                        </tr>
+                                    }
+                                </tbody>
+                            </table>
+                        </div>
+                    }
+                </div>
+
+                <!--  BUCKET CONTENT -->
+                <div class="card">
+                    <h2>Bucket Content</h2>
+                    <p class="hint">Returns items like GET IMAGES but only ID + hash (thumbnail included).</p>
+
+                    @if (!selectedBucketId) {
+                        <p>Select a bucket from the Buckets table.</p>
+                    } @else {
+
+                        <div class="actions">
+                            <span class="mono">Bucket: {{ selectedBucketId }}</span>
+                            <button (click)="refreshBucketContent()">Refresh</button>
+                        </div>
+
+                        @if (bucketItems.length === 0) {
+                            <p>No items in this bucket (or not loaded).</p>
+                        } @else {
+                            <div class="scrollable-table-container">
+                                <table class="image-table">
+                                    <thead>
+                                    <tr>
+                                        <th>Thumbnail</th>
+                                        <th>Image ID</th>
+                                        <th>Hash</th>
+                                    </tr>
+                                    </thead>
+                                    <tbody>
+                                        @for (it of bucketItems; track it.imageId) {
+                                            <tr>
+                                                <td>
+                                                    @if (getThumbnailUrl(it)) {
+                                                        <img class="thumbnail" [src]="getThumbnailUrl(it)" alt="thumb" />
+                                                    } @else {
+                                                        <span class="preview-placeholder">—</span>
+                                                    }
+                                                </td>
+                                                <td class="mono">{{ it.imageId }}</td>
+                                                <td class="mono">{{ it.hash }}</td>
+                                            </tr>
+                                        }
+                                    </tbody>
+                                </table>
+                            </div>
+                        }
+                    }
+                </div>
+
+                <!--  IMAGE REPLICAS -->
+                <div class="card">
+                    <h2>Image Replicas</h2>
+
+                    <div class="field">
+                        <label>Image ID</label>
+                        <input type="text" [(ngModel)]="replicaImageId" placeholder="e.g. image-1" />
+                    </div>
+
+                    <div class="actions">
+                        <button class="primary" (click)="loadReplicas()">Load replicas</button>
+                    </div>
+
+                    @if (loading && replicas.length === 0) {
+                        <p>Loading replicas...</p>
+                    } @else if (replicas.length > 0) {
+                        <div class="hint">Buckets containing replicas ({{ replicas.length }}):</div>
+                        <ul>
+                            @for (r of replicas; track r.name) {
+                                <li class="mono">{{ r.name }}</li>
+                            }
+                        </ul>
+                    } @else if (!loading && replicaImageId) {
+                        <p class="hint">No replicas found for this image ID.</p>
+                    }
+                </div>
+
+            </div>
+        }
+    }
+
+</div>

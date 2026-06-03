@@ -1,0 +1,30 @@
+<header class="app-header">
+    <div class="left" (click)="goHome()">
+        <div class="title">Remote Sensing Dashboard</div>
+        <div class="subtitle">Cat Island – Storage Query Service</div>
+    </div>
+
+    <nav class="nav">
+        <button type="button" (click)="goHome()">Home</button>
+        <button type="button" (click)="goImages()">Images</button>
+
+        <!-- ADMIN ONLY -->
+        @if (isAdmin) {
+            <button type="button" (click)="goAdmin()">Admin</button>
+        }
+    </nav>
+
+    <div class="role-indicator">
+        @if (currentRole) {
+            <span>
+        Role: <strong>{{ currentRole }}</strong>
+      </span>
+        } @else {
+            <span>No role selected</span>
+        }
+
+        <button type="button" class="change-role" (click)="changeRole()">
+            Change
+        </button>
+    </div>
+</header>
